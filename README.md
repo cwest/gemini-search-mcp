@@ -42,9 +42,45 @@ go install github.com/cwest/gemini-search-mcp@latest
 That drops a `gemini-search-mcp` binary in your `$GOBIN` (usually
 `~/go/bin`). Make sure that's on your `PATH`.
 
+With Homebrew (macOS and Linux), once the cask is published to
+[cwest/homebrew-tap](https://github.com/cwest/homebrew-tap):
+
+```sh
+brew install cwest/tap/gemini-search-mcp
+```
+
 Prefer a prebuilt binary? Grab one from the
 [releases page](https://github.com/cwest/gemini-search-mcp/releases),
-extract it, and put it somewhere on your `PATH`.
+extract it, and put it somewhere on your `PATH`. Each release has archives
+for macOS, Linux, and Windows (`.zip`) on amd64 and arm64, `.deb` and `.rpm`
+packages for Linux, and an SPDX SBOM for every archive.
+
+### Verify a release
+
+Every release is signed with [Sigstore](https://www.sigstore.dev/) keyless
+signing and carries a GitHub build-provenance attestation, both tied to the
+GitHub Actions workflow that built it. Download the archive you want plus
+`checksums.txt` and `checksums.txt.sigstore.json` from the same release,
+then check them with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
+
+```sh
+cosign verify-blob \
+  --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github\.com/cwest/gemini-search-mcp/\.github/workflows/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  checksums.txt
+sha256sum --ignore-missing -c checksums.txt   # macOS: shasum -a 256 --ignore-missing -c checksums.txt
+```
+
+The first command proves `checksums.txt` came from this repository's release
+workflow; the second proves your archive matches it. To check the build
+provenance of an archive or package directly, use the
+[GitHub CLI](https://cli.github.com/):
+
+```sh
+gh attestation verify gemini-search-mcp_<version>_<os>_<arch>.tar.gz \
+  --repo cwest/gemini-search-mcp
+```
 
 ## Configuration
 
