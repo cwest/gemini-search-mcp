@@ -1,22 +1,150 @@
+# goreleaser configuration for gemini-search-mcp.
+#
+# Publishing runs from .github/workflows/release.yml, which release-please.yml
+# calls in the same run that cuts the vX.Y.Z tag. release-please creates the
+# GitHub Release and its notes; goreleaser attaches the artifacts to it.
+#
+# Verify locally:
+#   goreleaser check
+#   goreleaser release --snapshot --clean --skip=sign
+#
+# --skip=sign: keyless cosign needs the GitHub Actions OIDC identity, which a
+# local run does not have (cosign would fall back to an interactive browser
+# login). Snapshots never publish, so nothing else needs skipping.
 version: 2
+
+project_name: gemini-search-mcp
+
 builds:
   - id: gemini-search-mcp
     main: .
     binary: gemini-search-mcp
-    env: [CGO_ENABLED=0]
-    goos: [linux, darwin]
-    goarch: [amd64, arm64]
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
     ldflags:
       - -s -w
       - -X github.com/cwest/gemini-search-mcp/internal/version.Version={{.Version}}
       - -X github.com/cwest/gemini-search-mcp/internal/version.Commit={{.Commit}}
       - -X github.com/cwest/gemini-search-mcp/internal/version.Date={{.Date}}
+    goos:
+      - darwin
+      - linux
+      - windows
+    goarch:
+      - amd64
+      - arm64
+
 archives:
-  - formats: [tar.gz]
-    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+  - id: gemini-search-mcp
+    ids:
+      - gemini-search-mcp
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    # Unix archives are tar.gz; Windows gets a zip so it unpacks natively.
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    files:
+      - README.md
+      - LICENSE
+
 checksum:
   name_template: "checksums.txt"
-release:
-  prerelease: auto
+
+# Linux system packages for apt/dnf installs.
+nfpms:
+  - id: gemini-search-mcp
+    package_name: gemini-search-mcp
+    ids:
+      - gemini-search-mcp
+    vendor: Google LLC
+    homepage: https://github.com/cwest/gemini-search-mcp
+    maintainer: Casey West <casey@geeknest.com>
+    description: |-
+      An MCP server that answers web_search calls with Google Search
+      grounding through Gemini, returning a written answer and its sources.
+    license: Apache-2.0
+    formats:
+      - deb
+      - rpm
+    bindir: /usr/bin
+
+# Software Bill of Materials (syft) for every archive.
+sboms:
+  - id: archive
+    artifacts: archive
+
+# Keyless signing via cosign, using the release workflow's OIDC token
+# (Sigstore / Fulcio). Produces one sigstore bundle (signature, signing
+# certificate, and Rekor inclusion proof) for checksums.txt, which covers every
+# artifact listed in it. Verify with:
+#   cosign verify-blob \
+#     --bundle checksums.txt.sigstore.json \
+#     --certificate-identity-regexp '^https://github\.com/cwest/gemini-search-mcp/\.github/workflows/' \
+#     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+#     checksums.txt
+signs:
+  - id: cosign-checksum
+    cmd: cosign
+    # cosign's bundle format writes signature, certificate, and Rekor proof
+    # into ONE file and ignores --output-signature/--output-certificate, so
+    # pass --bundle with a real output path.
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--bundle=${signature}"
+      - "${artifact}"
+      - "--yes"
+    artifacts: checksum
+    output: true
+
+# Homebrew cask so `brew install cwest/tap/gemini-search-mcp` works. Pushed to
+# cwest/homebrew-tap with HOMEBREW_TAP_GITHUB_TOKEN. Until that secret exists
+# the upload is skipped, so a missing token never fails the release.
+homebrew_casks:
+  - name: gemini-search-mcp
+    ids:
+      - gemini-search-mcp
+    binaries:
+      - gemini-search-mcp
+    repository:
+      owner: cwest
+      name: homebrew-tap
+      token: '{{ envOrDefault "HOMEBREW_TAP_GITHUB_TOKEN" "" }}'
+    skip_upload: '{{ if eq (envOrDefault "HOMEBREW_TAP_GITHUB_TOKEN" "") "" }}true{{ else }}false{{ end }}'
+    homepage: https://github.com/cwest/gemini-search-mcp
+    description: MCP server for grounded web search through Gemini.
+    license: Apache-2.0
+    # The binary is cosign-signed but not Apple-notarized, so strip the
+    # Gatekeeper quarantine bit on install to avoid the "damaged and cannot be
+    # opened" alert.
+    hooks:
+      post:
+        install: |
+          if system_command("/usr/bin/xattr", args: ["-h"]).exit_status == 0
+            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/gemini-search-mcp"]
+          end
+
 changelog:
   use: github
+  sort: asc
+  filters:
+    exclude:
+      - "^docs(\\(.*\\))?:"
+      - "^test(\\(.*\\))?:"
+      - "^chore(\\(.*\\))?:"
+      - "^ci(\\(.*\\))?:"
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-snapshot-{{ .ShortCommit }}"
+
+release:
+  prerelease: auto
+  # release-please already created the Release with its CHANGELOG notes; keep
+  # them and only attach the artifacts.
+  mode: keep-existing

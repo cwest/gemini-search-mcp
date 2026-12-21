@@ -3,21 +3,36 @@ on:
   push:
     branches: [main]
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
-      # A tag pushed by the default GITHUB_TOKEN does NOT trigger other workflows
-      # (GitHub suppresses events raised by GITHUB_TOKEN to prevent recursion), so
-      # the cut vX.Y.Z tag would never fire release.yml. Authenticate with a PAT
-      # (RELEASE_PLEASE_TOKEN) so the tag push is attributed to a real actor and
-      # correctly triggers the GoReleaser publish leg. Falls back to GITHUB_TOKEN
-      # when the secret is absent (the release PR and tag still happen, but the
-      # first release.yml run must then be triggered manually).
-      - uses: googleapis/release-please-action@v5
+      # The default GITHUB_TOKEN is enough. A tag it pushes does not fire other
+      # workflows, so the publish leg runs as the `goreleaser` job below, in
+      # this same run, gated on release_created. No PAT is needed.
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        id: release
         with:
-          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+  goreleaser:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+    secrets:
+      HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
