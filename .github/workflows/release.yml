@@ -1,23 +1,74 @@
 name: release
+# Builds, signs, and publishes the artifacts for an existing vX.Y.Z tag.
+#
+# Normally called by release-please.yml in the same run that cuts the tag.
+# workflow_dispatch is the manual fallback: re-publish a tag whose automatic
+# run failed, from the Actions tab or `gh workflow run release.yml -f tag=vX.Y.Z`.
+# There is deliberately no `push: tags` trigger, so a tag push can never race
+# the release-please run into a second publish of the same version.
 on:
-  push:
-    tags: ["v*"]
+  workflow_call:
+    inputs:
+      tag:
+        description: Tag to release (vX.Y.Z).
+        required: true
+        type: string
+    secrets:
+      HOMEBREW_TAP_GITHUB_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to release (vX.Y.Z).
+        required: true
+        type: string
 permissions:
   contents: write
+  # Keyless cosign signing needs an OIDC token from the workflow's identity
+  # (Sigstore/Fulcio). See .goreleaser.yaml `signs:`.
+  id-token: write
+  # actions/attest-build-provenance writes a signed provenance attestation to
+  # the repo's attestations store. Verify with `gh attestation verify`.
+  attestations: write
 jobs:
   goreleaser:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      # inputs.tag comes from release-please's own output or from a person with
+      # write access dispatching the workflow; a ref that is not an existing
+      # tag fails the checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/tags/${{ inputs.tag }}
           fetch-depth: 0
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - run: go test ./...
-      - uses: goreleaser/goreleaser-action@v7
+      # SBOM generation (goreleaser `sboms:` shells out to syft).
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      # Keyless signing (goreleaser `signs:` shells out to cosign).
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: "~> v2"
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GORELEASER_CURRENT_TAG: ${{ inputs.tag }}
+          # Pushing the cask to cwest/homebrew-tap needs a token with write
+          # access to that repo; GITHUB_TOKEN is scoped to this one. When the
+          # secret is unset this is empty and .goreleaser.yaml skips the cask
+          # upload, so the release itself still succeeds.
+          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+      # Build-provenance attestation over everything goreleaser wrote to dist/:
+      # the verifiable record of which workflow run built each artifact. Verify:
+      #   gh attestation verify <file> --repo cwest/gemini-search-mcp
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.deb
+            dist/*.rpm
