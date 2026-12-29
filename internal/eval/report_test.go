@@ -136,3 +136,57 @@ func TestAggregateMathDirect(t *testing.T) {
 		t.Errorf("CostPer1k = %v, want 2.0", flash.CostPer1k)
 	}
 }
+
+// groundingResults is two successful cells for one model: one grounded with
+// three searches and 50 thought tokens, one ungrounded with no searches.
+func groundingResults() []Result {
+	return []Result{
+		{
+			CaseID: "a", Category: "factual", Model: "m", LatencyMS: 100,
+			CostUSD: 0.001, SourceCount: 2, SearchQueries: 3, GroundingCostUSD: GroundingCostUSD(3),
+			Usage: &search.Usage{ThoughtTokens: 50},
+		},
+		{
+			CaseID: "b", Category: "factual", Model: "m", LatencyMS: 300,
+			CostUSD: 0.003, SourceCount: 0, SearchQueries: 0,
+			Usage: &search.Usage{},
+		},
+	}
+}
+
+// TestAggregateGroundingAndThinking checks the coverage and cost rollups a
+// default-model decision needs: ungrounded count, searches per query, the
+// per-query grounding charge per 1k, all-in $/1k, and thinking compliance.
+func TestAggregateGroundingAndThinking(t *testing.T) {
+	a := aggregateByModel(groundingResults())[0]
+	if a.Ungrounded != 1 {
+		t.Errorf("Ungrounded = %d, want 1", a.Ungrounded)
+	}
+	if !approx(a.AvgSearchQueries, 1.5) {
+		t.Errorf("AvgSearchQueries = %v, want 1.5", a.AvgSearchQueries)
+	}
+	// (0.042 + 0) / 2 * 1000 = 21.0
+	if !approx(a.GroundingPer1k, 21.0) {
+		t.Errorf("GroundingPer1k = %v, want 21.0", a.GroundingPer1k)
+	}
+	// token 2.0 + grounding 21.0
+	if !approx(a.TotalPer1k, 23.0) {
+		t.Errorf("TotalPer1k = %v, want 23.0", a.TotalPer1k)
+	}
+	if a.ThoughtCells != 1 || a.ThoughtTokens != 50 {
+		t.Errorf("ThoughtCells/ThoughtTokens = %d/%d, want 1/50", a.ThoughtCells, a.ThoughtTokens)
+	}
+}
+
+func TestRenderGroundingAndCostTable(t *testing.T) {
+	md, _ := Render(groundingResults())
+	for _, want := range []string{
+		"## Grounding coverage & cost",
+		"| Model | Ungrounded (0-source) | Searches/query | Thought-token cells | Token $/1k | Grounding $/1k | Total $/1k |",
+		"| m | 1/2 (50%) | 1.50 | 1/2 (50 tok) | 2.00 | 21.00 | 23.00 |",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("markdown missing %q\n---\n%s", want, md)
+		}
+	}
+}

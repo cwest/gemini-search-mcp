@@ -23,31 +23,49 @@ type modelPrice struct {
 }
 
 // pricing holds Gemini list prices, in USD per 1M tokens. Values are the Vertex
-// AI Standard-tier, Global-region rate card (captured 2026-07-22); they may
-// drift from the live rate card, so update as needed. Unknown models are treated
-// as $0 by CostUSD (see the caveat there).
-//
-// Note: grounded search also carries a flat per-prompt grounding charge
-// ($35 / 1k grounded prompts beyond the free tier) that CostUSD does NOT model —
-// it is identical across models, so it does not affect the relative cost ranking
-// this table drives. See evals/README.md for the token-vs-grounding cost split.
+// AI Standard-tier, Global-region rate card; they may drift from the live rate
+// card, so update as needed. Unknown models are treated as $0 by CostUSD (see
+// the caveat there).
 var pricing = map[string]modelPrice{
-	// Original committed-run models. gemini-3.5-flash Global text output is
-	// $9.00/1M; the prior $2.50 entry understated it. gemini-3.1-pro-preview
-	// Global input is $2.00/1M (prior $1.25 was the 2.5 Pro rate).
+	// Original committed-run models (captured 2026-07-22). gemini-3.5-flash
+	// Global text output is $9.00/1M; gemini-3.1-pro-preview Global input is
+	// $2.00/1M (the 2.5 Pro rate was $1.25).
 	"gemini-3.1-pro-preview": {InPerM: 2.00, OutPerM: 12.00},
 	"gemini-3.5-flash":       {InPerM: 1.50, OutPerM: 9.00},
-	// Default-model-sweep candidate set. The current default's Global price is
-	// $0.25 in / $1.50 out (the prior $0.10/$0.40 entry was the 2.5 Flash-Lite
-	// rate). gemini-3.6-flash and gemini-3.5-flash-lite GA'd 2026-07-21.
+	// 2026-07 default-model-sweep candidate set; unchanged on the 2026-12-28
+	// rate card. gemini-3.6-flash is the standard rate that applies from
+	// 2027-01-01 (the introductory $0.75/$3.75 ends 2026-12-31).
 	"gemini-3.1-flash-lite": {InPerM: 0.25, OutPerM: 1.50},
 	"gemini-3.6-flash":      {InPerM: 1.50, OutPerM: 7.50},
 	"gemini-3.5-flash-lite": {InPerM: 0.30, OutPerM: 2.50},
+	// 2026-12 re-sweep lineup, read 2026-12-28. gemini-3.8-flash is likewise
+	// the post-2026-12-31 standard rate.
+	"gemini-3.8-flash":  {InPerM: 1.50, OutPerM: 7.50},
+	"gemini-helium":     {InPerM: 1.50, OutPerM: 7.50},
+	"gemini-4-hydrogen": {InPerM: 1.50, OutPerM: 7.50},
+	"gemini-4-neon":     {InPerM: 3.00, OutPerM: 15.00},
+	"gemini-4-carbon":   {InPerM: 4.00, OutPerM: 20.00},
 }
 
-// CostUSD returns the dollar cost of one grounded call given its token usage.
+// groundingPerQueryUSD is the Gemini 3+ Grounding with Google Search charge:
+// $14 per 1,000 grounding queries beyond the 5,000/month free allowance
+// (Vertex AI pricing page, read 2026-12-28). Gemini 3 and later bill each
+// search query the model runs, not each prompt, so a model that fans one prompt
+// out into three searches pays three times.
+const groundingPerQueryUSD = 14.0 / 1000
+
+// GroundingCostUSD returns the grounding charge for one call that ran queries
+// Google searches, at the paid (post-free-tier) rate. The reported search
+// queries are a lower bound on billed queries: Google notes the billed count
+// can be higher than webSearchQueries.
+func GroundingCostUSD(queries int) float64 {
+	return float64(queries) * groundingPerQueryUSD
+}
+
+// CostUSD returns the token cost of one grounded call given its token usage.
 // Thought tokens are billed at the output rate. An unknown model or nil usage
 // yields 0 — callers reporting cost should note that 0 may mean "unpriced".
+// The per-query grounding charge is separate; see GroundingCostUSD.
 func CostUSD(model string, u *search.Usage) float64 {
 	if u == nil {
 		return 0

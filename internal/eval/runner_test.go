@@ -26,10 +26,31 @@ import (
 type stubSearcher struct {
 	answer  string
 	sources []search.Source
+	queries []string
 }
 
 func (s stubSearcher) Search(_ context.Context, _ string) (*search.Result, error) {
-	return &search.Result{Answer: s.answer, Sources: s.sources}, nil
+	return &search.Result{Answer: s.answer, Sources: s.sources, Queries: s.queries}, nil
+}
+
+// TestRunCellRecordsSearchQueriesAndGroundingCost asserts a cell records how
+// many Google searches the model ran and the per-query grounding charge, since
+// Gemini 3+ bills grounding per search query rather than per prompt.
+func TestRunCellRecordsSearchQueriesAndGroundingCost(t *testing.T) {
+	client := stubSearcher{answer: "a", queries: []string{"q1", "q2", "q3"}}
+	c := Case{ID: "c1", Category: "factual", Query: "q"}
+	scorer := scorerFunc(func(context.Context, Case, string, []search.Source) (Scores, error) {
+		return Scores{}, nil
+	})
+
+	res := runCellWith(context.Background(), client, "flash", c, scorer, Options{})
+
+	if res.SearchQueries != 3 {
+		t.Errorf("SearchQueries = %d, want 3", res.SearchQueries)
+	}
+	if want := GroundingCostUSD(3); res.GroundingCostUSD != want {
+		t.Errorf("GroundingCostUSD = %v, want %v", res.GroundingCostUSD, want)
+	}
 }
 
 // TestRunCellCapturesAnswerAndSources asserts that a completed cell records the

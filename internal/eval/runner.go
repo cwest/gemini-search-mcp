@@ -101,6 +101,8 @@ func runCellWith(ctx context.Context, client search.Searcher, model string, c Ca
 	res.Usage = sr.Usage
 	res.CostUSD = CostUSD(model, sr.Usage)
 	res.SourceCount = len(sr.Sources)
+	res.SearchQueries = len(sr.Queries)
+	res.GroundingCostUSD = GroundingCostUSD(res.SearchQueries)
 
 	scores, err := sc.Score(ctx, c, sr.Answer, sr.Sources)
 	if err != nil {
