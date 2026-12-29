@@ -25,7 +25,12 @@ import (
 )
 
 const (
-	defaultModel   = "gemini-3.1-flash-lite"
+	// DefaultModel was chosen by the 2026-12-28 sweep
+	// (evals/results/2026-12-28-default-model-resweep.md): the cheapest model
+	// with no announced shutdown date that matches the previous default
+	// (gemini-3.1-flash-lite, shutdown 2027-05-07) on the judged quality
+	// dimensions and grounding coverage. The eval harness defaults to it too.
+	DefaultModel   = "gemini-3.8-flash"
 	defaultTimeout = 30 * time.Second
 )
 
@@ -52,7 +57,7 @@ type Config struct {
 
 // Load reads the environment and returns a validated Config.
 func Load() (*Config, error) {
-	c := &Config{Model: defaultModel, Timeout: defaultTimeout}
+	c := &Config{Model: DefaultModel, Timeout: defaultTimeout}
 
 	switch {
 	case truthy(os.Getenv("GOOGLE_GENAI_USE_VERTEXAI")),

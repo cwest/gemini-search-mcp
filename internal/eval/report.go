@@ -44,6 +44,11 @@ type Result struct {
 	CostUSD      float64             `json:"cost_usd"`
 	SourceCount  int                 `json:"source_count"`
 	Err          string              `json:"err,omitempty"`
+	// SearchQueries is how many Google searches the model ran for this cell
+	// (len of webSearchQueries); GroundingCostUSD is their per-query charge.
+	// CostUSD stays token-only so older committed runs remain comparable.
+	SearchQueries    int     `json:"search_queries"`
+	GroundingCostUSD float64 `json:"grounding_cost_usd"`
 }
 
 // modelAgg is the per-model rollup shown in the tradeoff table.
@@ -62,6 +67,15 @@ type modelAgg struct {
 	P50LatencyMS   int64   // over all cells
 	CostPer1k      float64 // avg cost over successful cells * 1000
 	ErrorRate      float64 // errors / N
+	OK             int     // successful cells
+	// Grounding coverage and cost, over successful cells.
+	Ungrounded       int     // successful cells that returned zero sources
+	AvgSearchQueries float64 // mean Google searches per query
+	GroundingPer1k   float64 // mean per-query grounding charge * 1000
+	TotalPer1k       float64 // CostPer1k + GroundingPer1k
+	// Thinking compliance: cells that emitted any thought tokens, and the total.
+	ThoughtCells  int
+	ThoughtTokens int64
 }
 
 // categoryAgg is the per-category rollup (across all models).
@@ -96,6 +110,8 @@ func Render(results []Result) (string, []byte) {
 	}
 	b.WriteString("\n")
 
+	writeGroundingCost(&b, aggregateByModel(results))
+
 	// Phase 2: faithfulness + citation precision/recall, only emitted when a
 	// live run populated them.
 	aggs := aggregateByModel(results)
@@ -113,6 +129,26 @@ func Render(results []Result) (string, []byte) {
 	b.WriteString("\n")
 
 	return b.String(), jsonBytes
+}
+
+// writeGroundingCost renders grounding coverage (ungrounded rate, searches per
+// query), thinking compliance, and the token vs per-query grounding cost split.
+// All columns are over each model's successful cells.
+func writeGroundingCost(b *strings.Builder, aggs []modelAgg) {
+	b.WriteString("## Grounding coverage & cost\n\n")
+	b.WriteString("Ungrounded = successful cells with zero sources. Searches/query = mean Google searches\n")
+	b.WriteString("the model ran (Gemini 3+ bills grounding per search query, $14/1k beyond the free tier).\n")
+	b.WriteString("Thought-token cells = cells that emitted thinking tokens despite thinking-off.\n")
+	b.WriteString("Grounding $/1k uses reported searches, a lower bound on billed queries.\n\n")
+	b.WriteString("| Model | Ungrounded (0-source) | Searches/query | Thought-token cells | Token $/1k | Grounding $/1k | Total $/1k |\n")
+	b.WriteString("| --- | --- | --- | --- | --- | --- | --- |\n")
+	for _, a := range aggs {
+		fmt.Fprintf(b, "| %s | %d/%d (%.0f%%) | %.2f | %d/%d (%d tok) | %.2f | %.2f | %.2f |\n",
+			a.Model, a.Ungrounded, a.OK, avg(float64(a.Ungrounded), a.OK)*100,
+			a.AvgSearchQueries, a.ThoughtCells, a.OK, a.ThoughtTokens,
+			a.CostPer1k, a.GroundingPer1k, a.TotalPer1k)
+	}
+	b.WriteString("\n")
 }
 
 // anyPhase2 reports whether any model has faithfulness or citation results.
@@ -136,19 +172,24 @@ func countModels(results []Result) int {
 // aggregateByModel rolls up results per model, sorted by model name.
 func aggregateByModel(results []Result) []modelAgg {
 	type acc struct {
-		n         int
-		errors    int
-		sumRel    float64
-		sumCor    float64
-		sumSQ     float64
-		ok        int
-		sumCost   float64
-		latencies []int64
-		sumFaith  float64
-		nFaith    int
-		sumPrec   float64
-		sumRecall float64
-		nCite     int
+		n          int
+		errors     int
+		sumRel     float64
+		sumCor     float64
+		sumSQ      float64
+		ok         int
+		sumCost    float64
+		latencies  []int64
+		sumFaith   float64
+		nFaith     int
+		sumPrec    float64
+		sumRecall  float64
+		nCite      int
+		ungrounded int
+		sumQueries int
+		sumGround  float64
+		thoughtN   int
+		thoughtTok int64
 	}
 	byModel := map[string]*acc{}
 	var order []string
@@ -170,6 +211,15 @@ func aggregateByModel(results []Result) []modelAgg {
 		a.sumCor += r.Scores.Correctness
 		a.sumSQ += r.Scores.SourceQuality
 		a.sumCost += r.CostUSD
+		if r.SourceCount == 0 {
+			a.ungrounded++
+		}
+		a.sumQueries += r.SearchQueries
+		a.sumGround += r.GroundingCostUSD
+		if r.Usage != nil && r.Usage.ThoughtTokens > 0 {
+			a.thoughtN++
+			a.thoughtTok += int64(r.Usage.ThoughtTokens)
+		}
 		if r.Faithfulness != nil {
 			a.sumFaith += r.Faithfulness.Score
 			a.nFaith++
@@ -185,6 +235,8 @@ func aggregateByModel(results []Result) []modelAgg {
 	out := make([]modelAgg, 0, len(order))
 	for _, m := range order {
 		a := byModel[m]
+		costPer1k := avg(a.sumCost, a.ok) * 1000
+		groundPer1k := avg(a.sumGround, a.ok) * 1000
 		out = append(out, modelAgg{
 			Model:          m,
 			N:              a.n,
@@ -198,8 +250,16 @@ func aggregateByModel(results []Result) []modelAgg {
 			AvgCiteRecall:  avg(a.sumRecall, a.nCite),
 			NCite:          a.nCite,
 			P50LatencyMS:   p50(a.latencies),
-			CostPer1k:      avg(a.sumCost, a.ok) * 1000,
+			CostPer1k:      costPer1k,
 			ErrorRate:      avg(float64(a.errors), a.n),
+			OK:             a.ok,
+
+			Ungrounded:       a.ungrounded,
+			AvgSearchQueries: avg(float64(a.sumQueries), a.ok),
+			GroundingPer1k:   groundPer1k,
+			TotalPer1k:       costPer1k + groundPer1k,
+			ThoughtCells:     a.thoughtN,
+			ThoughtTokens:    a.thoughtTok,
 		})
 	}
 	return out

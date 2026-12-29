@@ -45,16 +45,35 @@ so you can weigh the numbers yourself:
 - **Correctness is judge-validated** (κ=0.63) — it clears the 0.6 trust bar,
   alongside relevance (κ=1.00) and source quality (κ=0.87) (see κ section below).
 
+## Default-model re-sweep (2026-12-28) — new default `gemini-3.8-flash`
+
+The previous default, `gemini-3.1-flash-lite`, is deprecated (shutdown 2027-05-07).
+The latest run sweeps seven current models on the same 24-case dataset with the same
+judge: 3.1-flash-lite, 3.5-flash-lite, 3.6-flash, 3.8-flash, helium, 4-hydrogen,
+and 4-neon. It applies an explicit decision rule: among models with no announced
+shutdown date, take the cheapest one that is no worse than the old default on
+relevance, correctness, source quality, and ungrounded rate. Full write-up, including
+lifecycle, coverage vs common-grounded-subset quality, p50 latency, per-query
+grounding cost, κ, and the rule applied row by row:
+**[`results/2026-12-28-default-model-resweep.md`](results/2026-12-28-default-model-resweep.md)**.
+Committed run: [`results/2026-12-29T02-20-31Z.json`](results/2026-12-29T02-20-31Z.json).
+Headline: only `gemini-3.6-flash` and `gemini-3.8-flash` match the old default's
+coverage (0/24 ungrounded) and quality. 3.8-flash is the cheaper of the two, slightly
+cheaper all-in than the old default once Gemini 3+ per-search-query grounding is
+counted. The Gemini 4-generation models skip search on about two thirds of queries.
+The regression baseline ([`baseline.json`](baseline.json)) now holds the
+`gemini-3.8-flash` row.
+
 ## Default-model sweep (2026-07-22)
 
-Latest run re-evaluates the default against the two models that GA'd 2026-07-21
+This run re-evaluated the then-default against the two models that GA'd 2026-07-21
 (`gemini-3.6-flash`, `gemini-3.5-flash-lite`) on the same 24-case dataset. Full
 comparison table, the two vendor claims measured (not assumed), judge κ, and the
 recommendation: **[`results/2026-07-22-default-model-sweep.md`](results/2026-07-22-default-model-sweep.md)**.
 Committed run: [`results/2026-07-22T03-07-46Z.json`](results/2026-07-22T03-07-46Z.json).
-Headline: the data does not support changing the default — faithfulness ties or
-regresses, neither vendor claim reproduced, and the only quality win (3.6-Flash
-citation recall) costs ~5.4× the token spend.
+Headline at the time: the data did not support changing the default. Faithfulness
+tied or regressed, neither vendor claim reproduced, and the only quality win
+(3.6-Flash citation recall) cost ~5.4× the token spend.
 
 ## Results (2026-07-12)
 
@@ -84,9 +103,10 @@ fetched sources) and citation precision is high, but citation **recall** is low 
 all three models — they state many source-supported facts without attaching a
 citation to each. That's a real, consistent finding, not noise.
 
-### What we concluded, and why
+### What we concluded at the time, and why
 
-**The default is `gemini-3.1-flash-lite`.** It leads on relevance and source
+**The default became `gemini-3.1-flash-lite`** (superseded 2026-12-28 by
+`gemini-3.8-flash` after 3.1-flash-lite was deprecated). It led on relevance and source
 quality, ties or beats Flash on correctness and faithfulness, runs fastest, and
 costs the least by a wide margin (Pro-preview is ~70× its cost per 1k queries at
 these settings). The reason this isn't paradoxical: for grounded search, answer
@@ -121,13 +141,15 @@ GOOGLE_APPLICATION_CREDENTIALS=/path/to/sa-key.json \
 go run ./cmd/eval
 ```
 
-Flags: `--dataset` (default `evals/dataset/cases.yaml`), `--models` (comma-separated),
-`--out` (results dir, default `./eval-results`, gitignored). Results are written as
-timestamped `.md` + `.json`.
+Flags: `--dataset` (default `evals/dataset/cases.yaml`), `--models` (comma-separated;
+default is the server's default model), `--out` (results dir, default
+`./eval-results`, gitignored). Results are written as timestamped `.md` + `.json`.
 
 The judge model defaults to `claude-opus-4-8` (override with `EVAL_JUDGE_MODEL`);
-it needs Claude available on your Vertex project. Pricing in `pricing.go` is
-approximate (as of 2026-06) — update it for accurate cost figures.
+it needs Claude available on your Vertex project. Token prices in `pricing.go` are
+Vertex Global list prices (last read 2026-12-28); update them for accurate cost
+figures. The report also prices Grounding with Google Search per search query the
+model ran ($14 / 1k beyond the free tier), as Gemini 3+ bills it.
 
 ## Phase 2: faithfulness, citations, judge validation, regression gating
 
@@ -243,8 +265,10 @@ A model present in the baseline but missing from the run (e.g. it errored out
 entirely) is also flagged. Per the design, gate only on κ-validated dimensions —
 here that means **all three dimensions** clear **κ > 0.6** (relevance 1.00,
 source_quality 0.87, correctness 0.63), so all are trustworthy enough to gate on.
-A committed baseline generated from the current run lives at
-[`baseline.json`](baseline.json).
+A committed baseline lives at [`baseline.json`](baseline.json). It holds the default
+model only (`gemini-3.8-flash`, from the 2026-12-28 run), so the bare gate command
+above, whose `--models` defaults to the server default, checks exactly the model the
+server ships.
 
 ## Add your own cases
 

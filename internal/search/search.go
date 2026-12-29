@@ -136,10 +136,9 @@ func isRetryable(err error) bool {
 // failures (429 rate limit, 500/503 server errors) are retried with exponential
 // backoff and jitter; all other errors are returned immediately.
 func (c *Client) Search(ctx context.Context, query string) (*Result, error) {
-	zero := int32(0)
 	cfg := &genai.GenerateContentConfig{
 		Tools:          []*genai.Tool{c.groundingTool()},
-		ThinkingConfig: &genai.ThinkingConfig{ThinkingBudget: &zero},
+		ThinkingConfig: thinkingConfig(c.model),
 	}
 
 	op := func() (*genai.GenerateContentResponse, error) {

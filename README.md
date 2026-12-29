@@ -124,7 +124,7 @@ The quick path. Get a key from [AI Studio](https://aistudio.google.com/apikey).
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `GEMINI_SEARCH_MODEL` | `gemini-3.1-flash-lite` | The Gemini model to query. See [Which model?](#which-model) for why this is the default. |
+| `GEMINI_SEARCH_MODEL` | `gemini-3.8-flash` | The Gemini model to query. See [Which model?](#which-model) for why this is the default. |
 | `GEMINI_SEARCH_TIMEOUT` | `30s` | Per-search deadline, as a Go duration (`45s`, `2m`). |
 | `GEMINI_GROUNDING_MODE` | `google_search` | Which grounding tool to use: `google_search` (default) or `enterprise`. `enterprise` requires Vertex AI. See [Grounding modes](#grounding-modes). |
 
@@ -206,18 +206,59 @@ override the defaults.
 
 ## Which model?
 
-The default is `gemini-3.1-flash-lite`, and that's an evidence-based choice, not a
+The default is `gemini-3.8-flash`, and that's an evidence-based choice, not a
 guess. We built an eval harness (see [`evals/`](evals/README.md)) that runs a golden
 query set through several models and scores the answers with a *different* model
 family as judge (`claude-opus-4-8` on Vertex, to avoid self-grading bias). When new
 models GA, we re-run the sweep and publish the numbers here — including the ones that
 argue *against* the default, and the vendor claims that didn't hold up.
 
-### Latest sweep — the two GA'd models vs the default (2026-07-22)
+### Latest sweep — migrating off deprecated `gemini-3.1-flash-lite` (2026-12-28)
+
+The previous default, `gemini-3.1-flash-lite`, is deprecated and shuts down on
+**May 7, 2027**. We re-ran the sweep across seven current models (24 cases × 7 =
+168 cells, 0 errors) and picked the new default with one explicit rule: among models
+with no announced shutdown date, take the cheapest one that is no worse than the old
+default on relevance, correctness, source quality, and ungrounded rate. Full report,
+the rule applied row by row, and per-cell JSON:
+[`evals/results/2026-12-28-default-model-resweep.md`](evals/results/2026-12-28-default-model-resweep.md).
+
+| Model | Lifecycle | Ungrounded | Relevance | Correctness | Source qual | p50 latency | Total $/1k* |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| gemini-3.1-flash-lite (old default) | shutdown 2027-05-07 | 0/24 | 0.92 | 0.80 | 0.65 | 2.2 s | $24.44 |
+| gemini-3.5-flash-lite | no shutdown date | 3/24 | 0.87 | 0.76 | 0.57 | 1.8 s | $20.64 |
+| gemini-3.6-flash | no shutdown date | 0/24 | 0.92 | 0.83 | 0.71 | 2.9 s | $28.79 |
+| **gemini-3.8-flash** (default) | no shutdown date | **0/24** | 0.89 | 0.77 | 0.64 | 4.0 s | **$23.10** |
+| gemini-helium | no shutdown date | 17/24 | 0.92 | 0.81 | 0.19 | 2.7 s | $9.16 |
+| gemini-4-hydrogen | no shutdown date | 17/24 | 0.89 | 0.78 | 0.22 | 2.7 s | $10.23 |
+| gemini-4-neon | no shutdown date | 16/24 | 0.94 | 0.82 | 0.23 | 6.4 s | $17.38 |
+
+\* Token cost plus Grounding with Google Search, which Gemini 3+ bills **per search
+query** ($14 / 1k beyond the free tier), at Vertex Global list prices read
+2026-12-28. Grounding dominates the total for any model that searches reliably.
+
+Only `gemini-3.6-flash` and `gemini-3.8-flash` pass the rule, and 3.8-flash is
+cheaper: it runs fewer searches per query, so it costs slightly *less* all-in than
+the old default despite a higher per-token price. The Gemini 4 models look cheap only
+because they skip search on two thirds of queries, which fails a grounded-search tool
+outright. Google's own suggested replacement, `gemini-3.5-flash-lite`, skipped search
+on 3/24 cases and trails on source quality. It's the fastest option, so set
+`GEMINI_SEARCH_MODEL=gemini-3.5-flash-lite` if latency matters more to you than that
+coverage gap.
+
+The tradeoffs, stated plainly: p50 latency roughly doubles (2.2 s → 4.0 s, p90
+9.1 s), and on the cases both models grounded, faithfulness slips (0.91 → 0.82) while
+citation F1 improves (0.50 → 0.55).
+
+The Gemini 4 family and `gemini-helium` reject `ThinkingBudget=0`, so the server now
+sends each model the lowest thinking level it accepts. Every model in the lineup
+works as a `GEMINI_SEARCH_MODEL` override.
+
+### Earlier sweep — the two GA'd models vs the then-default (2026-07-22)
 
 `gemini-3.6-flash` and `gemini-3.5-flash-lite` went GA and are now routable, so we
-re-ran the sweep against the current default (24 cases × 3 models = 72 cells, 0
-errors). **The default does not change: `gemini-3.1-flash-lite` stays.** Full report,
+re-ran the sweep against the then-default (24 cases × 3 models = 72 cells, 0
+errors). **The default did not change then: `gemini-3.1-flash-lite` stayed.** Full report,
 methodology, and per-cell JSON:
 [`evals/results/2026-07-22-default-model-sweep.md`](evals/results/2026-07-22-default-model-sweep.md).
 
@@ -236,7 +277,7 @@ cases all three models grounded (faithfulness n=10, citation n=9):
 
 | Model | Faithfulness (n=10) | Citation F1 (P / R) (n=9) |
 | --- | --- | --- |
-| **gemini-3.1-flash-lite** (default) | **0.934** | 0.476 (0.92 / 0.32) |
+| **gemini-3.1-flash-lite** (then-default) | **0.934** | 0.476 (0.92 / 0.32) |
 | gemini-3.6-flash | 0.905 | **0.610 (0.97 / 0.44)** |
 | gemini-3.5-flash-lite | 0.810 | 0.474 (1.00 / 0.31) |
 
@@ -251,13 +292,16 @@ apples-to-oranges average.
 
 | Model | Ungrounded (0-source) | Relevance | Correctness | Source qual | p50 latency | Grounded tok/s (mean / median) | Avg tokens/query | $/1k queries* |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **gemini-3.1-flash-lite** (default) | **4/24 (17%)** | 0.91 | 0.82 | **0.59** | 2810 ms | 90 / 89 | **328** | **$0.48** |
+| **gemini-3.1-flash-lite** (then-default) | **4/24 (17%)** | 0.91 | 0.82 | **0.59** | 2810 ms | 90 / 89 | **328** | **$0.48** |
 | gemini-3.6-flash | 13/24 (54%) | 0.92 | **0.84** | 0.35 | 2330 ms | 99 / 81 | 375 | $2.59 |
 | gemini-3.5-flash-lite | 11/24 (46%) | **0.93** | 0.83 | 0.36 | **2162 ms** | **110** / 79 | 326 | $0.73 |
 
 \* Token cost only, at official Vertex Standard-tier Global list prices. It excludes
-the flat grounded-search surcharge (~$35 / 1k grounded prompts beyond the free tier),
-which is identical per prompt across all three models and dominates absolute cost.
+the grounding charge. Gemini 3 models bill grounding per unique search query
+($14 / 1k queries), not per prompt, so that charge varies with how many searches
+each model issues. See the
+[2026-12-28 sweep](evals/results/2026-12-28-default-model-resweep.md) for
+all-in $/1k at current pricing.
 
 **The ungrounded rate is itself a first-order coverage result.** `gemini-3.6-flash`
 answered from parametric knowledge with **zero** sources on 13/24 cases (54%) —
@@ -282,12 +326,12 @@ against 3.6-flash.
 The judge for this run is κ-validated against an independent human label set: relevance
 κ=1.00, source_quality κ=1.00, correctness κ=0.86 — all clear the κ>0.6 trust bar.
 
-**Conclusion: keep `gemini-3.1-flash-lite` as the default.** Neither new model beats
+**Conclusion at the time: keep `gemini-3.1-flash-lite` as the default.** Neither new model beats
 it on the core quality axes at a price worth paying — the default leads faithfulness
 and source quality and grounds far more reliably. Choose `gemini-3.6-flash` only if
 citation recall is a product priority worth ~5× the token cost.
 
-### Prior sweep (2026-07-12) — how the default was first chosen
+### Prior sweep (2026-07-12) — how `gemini-3.1-flash-lite` was first chosen
 
 The original sweep that set the default compared it against `gemini-3.5-flash` and
 `gemini-3.1-pro-preview`:
