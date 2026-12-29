@@ -297,8 +297,11 @@ apples-to-oranges average.
 | gemini-3.5-flash-lite | 11/24 (46%) | **0.93** | 0.83 | 0.36 | **2162 ms** | **110** / 79 | 326 | $0.73 |
 
 \* Token cost only, at official Vertex Standard-tier Global list prices. It excludes
-the flat grounded-search surcharge (~$35 / 1k grounded prompts beyond the free tier),
-which is identical per prompt across all three models and dominates absolute cost.
+the grounding charge. Gemini 3 models bill grounding per unique search query
+($14 / 1k queries), not per prompt, so that charge varies with how many searches
+each model issues. See the
+[2026-12-28 sweep](evals/results/2026-12-28-default-model-resweep.md) for
+all-in $/1k at current pricing.
 
 **The ungrounded rate is itself a first-order coverage result.** `gemini-3.6-flash`
 answered from parametric knowledge with **zero** sources on 13/24 cases (54%) —
