@@ -31,12 +31,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cwest/gemini-search-mcp/internal/config"
 	"github.com/cwest/gemini-search-mcp/internal/eval"
 )
 
 func main() {
 	dataset := flag.String("dataset", "evals/dataset/cases.yaml", "path to the golden dataset YAML")
-	modelsCSV := flag.String("models", "gemini-3.1-pro-preview,gemini-3.5-flash,gemini-3.1-flash-lite",
+	modelsCSV := flag.String("models", config.DefaultModel,
 		"comma-separated Gemini model ids to evaluate")
 	outDir := flag.String("out", "./eval-results", "directory for the timestamped report files")
 	phase2 := flag.Bool("phase2", false,

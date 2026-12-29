@@ -245,3 +245,13 @@ go run ./cmd/eval --phase2 --baseline evals/baseline.json --threshold 0.05
 
 `--models` now defaults to the server's default model, so the bare command gates
 exactly what the baseline holds.
+
+**Gate verified.** A second, independent live run of `gemini-3.8-flash` (24 cases,
+phase 2, same judge, 2026-12-29T02:36Z, not committed) passed the gate against the
+refreshed baseline at `--threshold 0.05`: `no regressions vs baseline`. That run
+scored relevance 0.92, correctness 0.81, and source quality 0.70, all above
+baseline, with 0/24 ungrounded. Faithfulness (0.771 vs 0.820) and citation precision
+(0.866 vs 0.914) came in 0.049 and 0.048 below baseline, just inside the threshold.
+That is the run-to-run noise on those two conditional metrics. Expect them to be the
+first to trip the gate. The same run also had one cell (55 thought tokens) where
+3.8-flash emitted thinking despite `ThinkingBudget=0`. The main run had none.

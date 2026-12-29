@@ -32,22 +32,22 @@ func TestLoad(t *testing.T) {
 		{
 			name:     "vertex via use-vertexai flag",
 			env:      map[string]string{"GOOGLE_GENAI_USE_VERTEXAI": "true", "GOOGLE_CLOUD_PROJECT": "p", "GOOGLE_CLOUD_LOCATION": "global"},
-			wantProv: "vertex", wantMdl: "gemini-3.1-flash-lite", wantTO: 30 * time.Second, wantMode: GroundingGoogleSearch,
+			wantProv: "vertex", wantMdl: "gemini-3.8-flash", wantTO: 30 * time.Second, wantMode: GroundingGoogleSearch,
 		},
 		{
 			name:     "vertex via project+location",
 			env:      map[string]string{"GOOGLE_CLOUD_PROJECT": "p", "GOOGLE_CLOUD_LOCATION": "us-central1"},
-			wantProv: "vertex", wantMdl: "gemini-3.1-flash-lite", wantTO: 30 * time.Second, wantMode: GroundingGoogleSearch,
+			wantProv: "vertex", wantMdl: "gemini-3.8-flash", wantTO: 30 * time.Second, wantMode: GroundingGoogleSearch,
 		},
 		{
 			name:     "ai studio via GEMINI_API_KEY",
 			env:      map[string]string{"GEMINI_API_KEY": "k"},
-			wantProv: "aistudio", wantMdl: "gemini-3.1-flash-lite", wantTO: 30 * time.Second, wantMode: GroundingGoogleSearch,
+			wantProv: "aistudio", wantMdl: "gemini-3.8-flash", wantTO: 30 * time.Second, wantMode: GroundingGoogleSearch,
 		},
 		{
 			name:     "vertex wins when both set",
 			env:      map[string]string{"GOOGLE_CLOUD_PROJECT": "p", "GOOGLE_CLOUD_LOCATION": "global", "GEMINI_API_KEY": "k"},
-			wantProv: "vertex", wantMdl: "gemini-3.1-flash-lite", wantTO: 30 * time.Second, wantMode: GroundingGoogleSearch,
+			wantProv: "vertex", wantMdl: "gemini-3.8-flash", wantTO: 30 * time.Second, wantMode: GroundingGoogleSearch,
 		},
 		{
 			name:     "model and timeout overrides",
@@ -62,17 +62,17 @@ func TestLoad(t *testing.T) {
 		{
 			name:     "default grounding mode is google_search on vertex",
 			env:      map[string]string{"GOOGLE_GENAI_USE_VERTEXAI": "true", "GOOGLE_CLOUD_PROJECT": "p", "GOOGLE_CLOUD_LOCATION": "global"},
-			wantProv: "vertex", wantMdl: "gemini-3.1-flash-lite", wantTO: 30 * time.Second, wantMode: GroundingGoogleSearch,
+			wantProv: "vertex", wantMdl: "gemini-3.8-flash", wantTO: 30 * time.Second, wantMode: GroundingGoogleSearch,
 		},
 		{
 			name:     "explicit google_search mode on ai studio",
 			env:      map[string]string{"GEMINI_API_KEY": "k", "GEMINI_GROUNDING_MODE": "google_search"},
-			wantProv: "aistudio", wantMdl: "gemini-3.1-flash-lite", wantTO: 30 * time.Second, wantMode: GroundingGoogleSearch,
+			wantProv: "aistudio", wantMdl: "gemini-3.8-flash", wantTO: 30 * time.Second, wantMode: GroundingGoogleSearch,
 		},
 		{
 			name:     "enterprise mode on vertex is allowed",
 			env:      map[string]string{"GOOGLE_GENAI_USE_VERTEXAI": "true", "GOOGLE_CLOUD_PROJECT": "p", "GOOGLE_CLOUD_LOCATION": "global", "GEMINI_GROUNDING_MODE": "enterprise"},
-			wantProv: "vertex", wantMdl: "gemini-3.1-flash-lite", wantTO: 30 * time.Second, wantMode: GroundingEnterprise,
+			wantProv: "vertex", wantMdl: "gemini-3.8-flash", wantTO: 30 * time.Second, wantMode: GroundingEnterprise,
 		},
 		{
 			name:    "enterprise mode on ai studio is an error",
@@ -116,5 +116,14 @@ func TestLoad(t *testing.T) {
 				t.Errorf("GroundingMode = %q, want %q", got.GroundingMode, tt.wantMode)
 			}
 		})
+	}
+}
+
+// TestDefaultModelIsExported pins the exported default the eval harness uses
+// for its --models flag, so the regression gate exercises the same model the
+// server ships with.
+func TestDefaultModelIsExported(t *testing.T) {
+	if DefaultModel != "gemini-3.8-flash" {
+		t.Errorf("DefaultModel = %q, want gemini-3.8-flash", DefaultModel)
 	}
 }
