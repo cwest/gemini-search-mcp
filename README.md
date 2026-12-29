@@ -31,6 +31,15 @@ The server speaks MCP over stdio, so any MCP client can launch it as a
 subprocess and call the tool. Which grounding tool it hands to Gemini depends
 on the [grounding mode](#grounding-modes).
 
+It implements MCP protocol revision
+[2026-07-28](https://modelcontextprotocol.io/specification/versioning),
+including `server/discover`, and stays compatible with clients that use the
+`initialize` handshake back to revision 2024-11-05 (2025-11-25, 2025-06-18,
+2025-03-26, 2024-11-05). The tool list is static: the server advertises no
+`listChanged` notifications, lets clients cache `server/discover` and
+`tools/list` for 24 hours, and marks `web_search` read-only so clients can
+auto-approve it.
+
 ## Install
 
 With Go:
